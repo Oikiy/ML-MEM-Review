@@ -354,10 +354,20 @@ def train_model(
     task="auto",
     use_smote: Optional[bool] = None,
     scoring: Optional[str] = None,
+    train_index=None,
+    test_index=None,
+    model_selection: Optional[str] = None,
 ):
-    """Train a regression or classification model using a single entry point."""
+    """Train a regression or classification model using a single entry point.
+
+    Pass ``train_index`` and ``test_index`` together to reuse a split reserved
+    before exploratory analysis. Otherwise a new random split is drawn here.
+    ``model_selection`` overrides the config model for this call only.
+    """
     config = load_config(config_path=config_path)
-    modeling_cfg = config.get("modeling", {})
+    modeling_cfg = dict(config.get("modeling", {}))
+    if model_selection is not None:
+        modeling_cfg["model_selection"] = model_selection
     features_cfg = config.get("features", {})
 
     # Feature columns come from the config resolver (auto mode or explicit list).
@@ -401,38 +411,65 @@ def train_model(
         use_hyperparam_tuning = False
     missing_value_threshold = features_cfg.get("missing_value_threshold", 0.3)
 
-    X, y = _build_feature_table(
-        df,
-        features_to_model=features_to_model,
-        target=target,
-        missing_value_threshold=missing_value_threshold,
-    )
+    if (train_index is None) != (test_index is None):
+        raise ValueError("train_index and test_index must be provided together.")
 
-    if resolved_task == "classification" and y.nunique(dropna=True) < 2:
+    if train_index is not None:
+        train_index = pd.Index(train_index)
+        test_index = pd.Index(test_index)
+        if len(train_index.intersection(test_index)):
+            raise ValueError("train_index and test_index overlap.")
+        missing = train_index.difference(df.index).union(test_index.difference(df.index))
+        if len(missing):
+            shown = ", ".join(map(str, list(missing[:5])))
+            raise ValueError(f"Split indices are not in df: {shown}")
+        print("Using the reserved train/test split.")
+        X_train, y_train = _build_feature_table(
+            df.loc[train_index],
+            features_to_model=features_to_model,
+            target=target,
+            missing_value_threshold=missing_value_threshold,
+        )
+        X_test, y_test = _build_feature_table(
+            df.loc[test_index],
+            features_to_model=features_to_model,
+            target=target,
+            missing_value_threshold=missing_value_threshold,
+        )
+        shared = [col for col in X_train.columns if col in X_test.columns]
+        X_train = X_train[shared]
+        X_test = X_test[shared]
+    else:
+        X, y = _build_feature_table(
+            df,
+            features_to_model=features_to_model,
+            target=target,
+            missing_value_threshold=missing_value_threshold,
+        )
+        stratify_target = None
+        if resolved_task == "classification":
+            class_counts = y.value_counts(dropna=True)
+            if not class_counts.empty and class_counts.min() >= 2:
+                stratify_target = y
+        try:
+            X_train, X_test, y_train, y_test = train_test_split(
+                X,
+                y,
+                test_size=train_test_ratio,
+                random_state=random_state,
+                stratify=stratify_target,
+            )
+        except ValueError:
+            print("Warning: stratified split failed, falling back to an unstratified split.")
+            X_train, X_test, y_train, y_test = train_test_split(
+                X,
+                y,
+                test_size=train_test_ratio,
+                random_state=random_state,
+            )
+
+    if resolved_task == "classification" and y_train.nunique(dropna=True) < 2:
         raise ValueError("Classification training requires at least two target classes.")
-
-    stratify_target = None
-    if resolved_task == "classification":
-        class_counts = y.value_counts(dropna=True)
-        if not class_counts.empty and class_counts.min() >= 2:
-            stratify_target = y
-
-    try:
-        X_train, X_test, y_train, y_test = train_test_split(
-            X,
-            y,
-            test_size=train_test_ratio,
-            random_state=random_state,
-            stratify=stratify_target,
-        )
-    except ValueError:
-        print("Warning: stratified split failed, falling back to an unstratified split.")
-        X_train, X_test, y_train, y_test = train_test_split(
-            X,
-            y,
-            test_size=train_test_ratio,
-            random_state=random_state,
-        )
 
     X_train, X_test, _ = _drop_low_information_columns(
         X_train,
