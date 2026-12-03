@@ -151,6 +151,14 @@ python -m pytest
 
 CI (GitHub Actions) runs `ruff check` and `pytest` on Python 3.11. For a pinned paper install see `requirements.lock.txt`.
 
+## Data source
+The numerical data were digitized from Table S9 of the Supporting Information accompanying Sarkar, Modak, and Karan, “Ultraselective and Highly Permeable Polyamide Nanofilms for Ionic and Molecular Nanofiltration,” Advanced Functional Materials, 2021, 31(3), 2007054, DOI: 10.1002/adfm.202007054.
+
+The extracted values were mapped into this repository’s data schema. The resulting dataset is a curated, reformatted representation of the source data, rather than a reproduction of the original table layout. These data originate from the cited publication and were not generated experimentally by the repository maintainers. Users should cite the original publication when using these records.
+
+Reference
+Sarkar, P.; Modak, S.; Karan, S. Ultraselective and Highly Permeable Polyamide Nanofilms for Ionic and Molecular Nanofiltration. Advanced Functional Materials 2021, 31(3), 2007054. DOI: 10.1002/adfm.202007054.
+
 ## License & citation
 
 MIT. If you use this work in a publication, please cite the associated
